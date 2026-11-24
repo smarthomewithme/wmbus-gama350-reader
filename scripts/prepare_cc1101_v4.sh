@@ -13,7 +13,7 @@ if [[ -e "$DEST" ]]; then
 fi
 
 mkdir -p "$ROOT/vendor"
-git clone --quiet https://github.com/SzczepanLeon/esphome-components.git "$DEST"
+git clone --quiet --config core.autocrlf=false https://github.com/SzczepanLeon/esphome-components.git "$DEST"
 git -C "$DEST" checkout --quiet --detach "$PIN"
 [[ "$(git -C "$DEST" rev-parse HEAD)" == "$PIN" ]] || {
   echo "Unexpected upstream revision" >&2
@@ -28,9 +28,10 @@ for name in \
   0005-experimental-fifo16-threshold.patch \
   0006-v4_4-clear-stale-irq.patch \
   0007-v4_5-initialize-isr-woken.patch \
-  0008-v4_9-confirm-marcstate-eof.patch; do
-  git -C "$DEST" apply --check "$PATCHES/$name"
-  git -C "$DEST" apply "$PATCHES/$name"
+  0008-v4_9-confirm-marcstate-eof.patch \
+  0009-v4_9_1-esphome-compatibility.patch; do
+  sed 's/\r$//' "$PATCHES/$name" | git -C "$DEST" apply --check -
+  sed 's/\r$//' "$PATCHES/$name" | git -C "$DEST" apply -
 done
 
 git -C "$DEST" diff --check
@@ -51,7 +52,12 @@ grep -Fq 'BaseType_t xHigherPriorityTaskWoken = pdFALSE;' "$DEST/components/wmbu
 grep -Fq 'Key: [REDACTED]' "$METER"
 ! grep -Fq 'Key: %s' "$METER"
 
-echo "CC1101 v4.9 MARCSTATE EOF confirmation experiment prepared: $DEST/components"
+grep -Fq '#include "esphome/core/alloc_helpers.h"' "$DEST/components/wmbus_radio/packet.cpp"
+for name in wmbus_radio wmbus_meter socket_transmitter; do
+  grep -Fq '"synchronous": False' "$DEST/components/$name/__init__.py"
+done
+
+echo "CC1101 v4.9.1 ESPHome compatibility fix prepared: $DEST/components"
 echo "Pinned upstream: $PIN"
 echo "Radio BW: 325 kHz; RX FIFO threshold 16B; v4.5 ISR baseline and stale IRQ handling unchanged; confirmed terminal MARCSTATE only."
 echo "Plaintext AES startup logging disabled. No YAML or firmware modified."

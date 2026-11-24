@@ -29,8 +29,9 @@ _PATCHES = (
     "0006-v4_4-clear-stale-irq.patch",
     "0007-v4_5-initialize-isr-woken.patch",
     "0008-v4_9-confirm-marcstate-eof.patch",
+    "0009-v4_9_1-esphome-compatibility.patch",
 )
-_CACHE_LAYOUT = b"shwm-wmbus-v4.9-stable-marcstate-eof-v1\n"
+_CACHE_LAYOUT = b"shwm-wmbus-v4.9.1-esphome-compat-v1\n"
 _SHIM_SENTINEL = "_shwm_wmbus_v4_bootstrap"
 
 
@@ -50,6 +51,10 @@ def _run(args: list[str], *, cwd: Path | None = None) -> str:
     return result.stdout.strip()
 
 
+def _patch_bytes(path: Path) -> bytes:
+    return path.read_bytes().replace(b"\r\n", b"\n")
+
+
 def _fingerprint(repo_root: Path) -> str:
     digest = hashlib.sha256()
     digest.update(_CACHE_LAYOUT)
@@ -59,8 +64,19 @@ def _fingerprint(repo_root: Path) -> str:
         if not patch.is_file():
             raise RuntimeError(f"Missing required CC1101 patch: {name}")
         digest.update(name.encode("ascii"))
-        digest.update(patch.read_bytes())
+        digest.update(_patch_bytes(patch))
     return digest.hexdigest()
+
+
+def _has_esphome_compatibility(components_root: Path, cache_root: Path) -> bool:
+    packet = components_root / "wmbus_radio" / "packet.cpp"
+    if not packet.is_file() or '#include "esphome/core/alloc_helpers.h"' not in packet.read_text(encoding="utf-8"):
+        return False
+    for name in ("wmbus_radio", "wmbus_meter", "socket_transmitter"):
+        initializer = cache_root / name / "__init__.py"
+        if not initializer.is_file() or '"synchronous": False' not in initializer.read_text(encoding="utf-8"):
+            return False
+    return True
 
 
 def _ready(components_root: Path, cache_root: Path, fingerprint: str) -> bool:
@@ -84,7 +100,8 @@ def _ready(components_root: Path, cache_root: Path, fingerprint: str) -> bool:
     fifo = components_root / "wmbus_radio" / "cc1101_fifo.h"
     if not all(p.is_file() for p in (radio, meter, component, fifo)):
         return False
-    return ("SHWM v4.1 FIFO16 experiment" in radio.read_text(encoding="utf-8")
+    return (_has_esphome_compatibility(components_root, cache_root)
+            and "SHWM v4.1 FIFO16 experiment" in radio.read_text(encoding="utf-8")
             and "CC1101_FIFOTHR, 0x03" in radio.read_text(encoding="utf-8")
             and "RF_DIAG bytes=" in radio.read_text(encoding="utf-8")
             and "SHWM v4.9 MARCSTATE EOF confirmation" in radio.read_text(encoding="utf-8")
@@ -132,15 +149,16 @@ def ensure_v4_components(repo_root: Path) -> Path:
         (cache_root / "manifest.sha256").unlink(missing_ok=True)
         with tempfile.TemporaryDirectory(prefix="shwm-wmbus-v4-") as temporary:
             checkout = Path(temporary) / "upstream"
-            _run(["git", "clone", "--quiet", _UPSTREAM, str(checkout)])
+            _run(["git", "clone", "--quiet", "--config", "core.autocrlf=false", _UPSTREAM, str(checkout)])
             _run(["git", "checkout", "--quiet", "--detach", _COMMIT], cwd=checkout)
             if _run(["git", "rev-parse", "HEAD"], cwd=checkout) != _COMMIT:
                 raise RuntimeError("wMBus v4 upstream commit SHA did not match")
 
             for name in _PATCHES:
-                patch = str(repo_root / "patches" / name)
-                _run(["git", "apply", "--check", patch], cwd=checkout)
-                _run(["git", "apply", patch], cwd=checkout)
+                patch = Path(temporary) / name
+                patch.write_bytes(_patch_bytes(repo_root / "patches" / name))
+                _run(["git", "apply", "--check", str(patch)], cwd=checkout)
+                _run(["git", "apply", str(patch)], cwd=checkout)
             _run(["git", "diff", "--check"], cwd=checkout)
 
             radio = (checkout / "components/wmbus_radio/transceiver_cc1101.cpp")
@@ -186,7 +204,7 @@ def ensure_v4_components(repo_root: Path) -> Path:
         if not _ready_except_manifest(components_root, cache_root):
             raise RuntimeError("wMBus v4 components did not pass post-install checks")
         (cache_root / "manifest.sha256").write_text(fingerprint + "\n", encoding="ascii")
-        _LOGGER.info("CC1101 v4.9 MARCSTATE EOF confirmation experiment ready; exact v4.5 FIFO16/ISR baseline preserved; AES keys redacted.")
+        _LOGGER.info("CC1101 v4.9.1 ESPHome compatibility fix ready; v4.9 receiver code preserved.")
         return cache_root
 
 
@@ -205,7 +223,8 @@ def _ready_except_manifest(components_root: Path, cache_root: Path) -> bool:
     component = components_root / "wmbus_radio" / "component.cpp"
     meter = components_root / "wmbus_meter" / "wmbus_meter.cpp"
     fifo = components_root / "wmbus_radio" / "cc1101_fifo.h"
-    return (all(p.is_file() for p in (radio, component, meter, fifo))
+    return (_has_esphome_compatibility(components_root, cache_root)
+            and all(p.is_file() for p in (radio, component, meter, fifo))
             and "RF_DIAG bytes=" in radio.read_text(encoding="utf-8")
             and "SHWM v4.9 MARCSTATE EOF confirmation" in radio.read_text(encoding="utf-8")
             and "confirm_marcstate_eof(" in radio.read_text(encoding="utf-8")

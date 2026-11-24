@@ -53,7 +53,8 @@ with tempfile.TemporaryDirectory(prefix="wmbus-v4-refresh-test-") as temp:
             shim, encoding="utf-8")
         (cache / name).mkdir(parents=True)
         (cache / name / "__init__.py").write_text(
-            "# pinned upstream component initializer; not a bootstrap shim\n",
+            "# pinned upstream component initializer; not a bootstrap shim\n"
+            '# "synchronous": False\n',
             encoding="utf-8")
 
     (component_root / "wmbus_radio" / "transceiver_cc1101.cpp").write_text(
@@ -65,6 +66,9 @@ with tempfile.TemporaryDirectory(prefix="wmbus-v4-refresh-test-") as temp:
     (component_root / "wmbus_meter" / "wmbus_meter.cpp").write_text(
         "// Key: [REDACTED]\n", encoding="utf-8")
 
+    packet = component_root / "wmbus_radio" / "packet.cpp"
+    include = '#include "esphome/core/alloc_helpers.h"\n'
+    packet.write_text(include, encoding="utf-8")
     signature = module._fingerprint(root)
     (cache / "manifest.sha256").write_text(signature + "\n", encoding="ascii")
 
@@ -104,6 +108,19 @@ with tempfile.TemporaryDirectory(prefix="wmbus-v4-refresh-test-") as temp:
     for name in NAMES:
         assert (cache / name / "__init__.py").read_text(
             encoding="utf-8").startswith("# pinned upstream")
+
+    packet.write_text("", encoding="utf-8")
+    assert not module._ready(component_root, cache, signature)
+    packet.write_text(include, encoding="utf-8")
+    initializer = cache / "wmbus_meter" / "__init__.py"
+    initializer.write_text("# stale unpatched initializer\n", encoding="utf-8")
+    assert not module._ready(component_root, cache, signature)
+
+    # Windows Git checkouts can convert tracked patches to CRLF.
+    compatibility_patch = root / "patches" / module._PATCHES[-1]
+    original = module._patch_bytes(compatibility_patch)
+    compatibility_patch.write_bytes(original.replace(b"\n", b"\r\n"))
+    assert module._fingerprint(root) == signature
 
     # Change to a patch MUST invalidate the ready cache fingerprint.
     original_patch = root / "patches" / module._PATCHES[0]

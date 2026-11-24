@@ -1,0 +1,3 @@
+# Keep the unified diffs and the v4 preparation script compatible with Git on Windows.
+patches/*.patch text eol=lf whitespace=-blank-at-eol,-blank-at-eof
+scripts/prepare_cc1101_v4.sh text eol=lf
