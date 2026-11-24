@@ -1,7 +1,7 @@
 name: Official CC1101 v4 validation (no flash)
 on:
   push:
-    branches: [release/v4-radio-diagnostics, experiment/v4.4-stale-irq-clear, experiment/v4.5-isr-woken-init, experiment/v4.9-stable-marcstate-eof, main]
+    branches: [release/v4-radio-diagnostics, experiment/v4.4-stale-irq-clear, experiment/v4.5-isr-woken-init, experiment/v4.9-stable-marcstate-eof, release/v4.9.1-esphome-compat, main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -19,7 +19,7 @@ jobs:
           python-version: '3.12'
       - name: Run native regression tests
         run: bash scripts/test.sh
-      - name: Prepare pinned upstream plus eight patches (v4.5 + v4.9)
+      - name: Prepare pinned upstream with the V4.9.1 patch series
         run: bash scripts/prepare_cc1101_v4.sh
       - name: Verify release integrity
         run: |
@@ -89,9 +89,10 @@ jobs:
               ''.join(f'{k}: "{v}"\n' for k, v in keys.items())
           )
           PY
-      - name: Install ESPHome 2026.10.0
-        run: python -m pip install 'esphome==2026.10.0'
+      - name: Install ESPHome 2026.11.0
+        run: python -m pip install 'esphome==2026.11.0'
       - name: Validate and compile v4 example without flashing
         run: |
           esphome config config/wmbus-gama350-v4.yaml
           esphome compile config/wmbus-gama350-v4.yaml
+          grep -RFq '# ESPHOME_IDF_VERSION=5.5.6' config/.esphome/build

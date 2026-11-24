@@ -1,0 +1,110 @@
+diff --git a/components/socket_transmitter/__init__.py b/components/socket_transmitter/__init__.py
+index bd5b896..96d5dd2 100644
+--- a/components/socket_transmitter/__init__.py
++++ b/components/socket_transmitter/__init__.py
+@@ -1,3 +1,5 @@
++from inspect import signature
++
+ from esphome import config_validation as cv
+ from esphome import codegen as cg
+ from esphome import automation
+@@ -50,7 +52,11 @@ SOCKET_SEND_ACTION_SCHEMA = cv.Schema(
+ 
+ 
+ @automation.register_action(
+-    "socket_transmitter.send", SocketTransmitterSendAction, SOCKET_SEND_ACTION_SCHEMA
++    "socket_transmitter.send",
++    SocketTransmitterSendAction,
++    SOCKET_SEND_ACTION_SCHEMA,
++    **({"synchronous": False}
++       if "synchronous" in signature(automation.register_action).parameters else {}),
+ )
+ async def socket_transmitter_send_to_code(config, action_id, template_arg, args):
+     paren = await cg.get_variable(config[CONF_ID])
+diff --git a/components/wmbus_meter/__init__.py b/components/wmbus_meter/__init__.py
+index 57e697c..9ccaff4 100644
+--- a/components/wmbus_meter/__init__.py
++++ b/components/wmbus_meter/__init__.py
+@@ -1,3 +1,5 @@
++from inspect import signature
++
+ import esphome.config_validation as cv
+ import esphome.codegen as cg
+ from esphome.const import (
+@@ -122,6 +124,8 @@ if MQTTPublishAction is not None:
+         "wmbus_meter.send_telegram_with_mqtt",
+         MQTTPublishAction,
+         TELEGRAM_MQTT_PUBLISH_ACTION_SCHEMA,
++        **({"synchronous": False}
++           if "synchronous" in signature(automation.register_action).parameters else {}),
+     )(mqtt_publish_action_to_code)
+ else:
+ 
+diff --git a/components/wmbus_meter/wmbus_meter.cpp b/components/wmbus_meter/wmbus_meter.cpp
+index 36642eb..30a3102 100644
+--- a/components/wmbus_meter/wmbus_meter.cpp
++++ b/components/wmbus_meter/wmbus_meter.cpp
+@@ -111,7 +111,7 @@ void Meter::handle_frame(wmbus_radio::Frame *frame) {
+   }
+ }
+ 
+-std::string Meter::as_json(bool pretty_print) {
++std::string Meter::as_json(bool pretty_print) const {
+   std::string json;
+   if (this->meter == nullptr)
+     return json;
+diff --git a/components/wmbus_meter/wmbus_meter.h b/components/wmbus_meter/wmbus_meter.h
+index e9ef905..70bd0c2 100644
+--- a/components/wmbus_meter/wmbus_meter.h
++++ b/components/wmbus_meter/wmbus_meter.h
+@@ -21,7 +21,7 @@ public:
+ 
+   void on_telegram(std::function<void()> &&callback);
+ 
+-  std::string as_json(bool pretty_print = false);
++  std::string as_json(bool pretty_print = false) const;
+   optional<std::string> get_string_field(std::string field_name);
+   optional<float> get_numeric_field(std::string field_name);
+ 
+diff --git a/components/wmbus_radio/__init__.py b/components/wmbus_radio/__init__.py
+index b824c34..ad1bb9e 100644
+--- a/components/wmbus_radio/__init__.py
++++ b/components/wmbus_radio/__init__.py
+@@ -1,3 +1,5 @@
++from inspect import signature
++
+ from contextlib import suppress
+ import esphome.codegen as cg
+ import esphome.config_validation as cv
+@@ -196,6 +198,8 @@ with suppress(ImportError):
+         "wmbus_radio.send_frame_with_socket",
+         SocketTransmitterSendAction,
+         FRAME_SOCKET_SEND_SCHEMA,
++        **({"synchronous": False}
++           if "synchronous" in signature(automation.register_action).parameters else {}),
+     )
+     async def send_frame_with_socket_to_code(config, action_id, template_arg, args):
+         output_type = {
+@@ -209,7 +213,7 @@ with suppress(ImportError):
+             action_id, cg.TemplateArguments(output_type, *template_arg), paren
+         )
+         template_ = LambdaExpression(
+-            f"return frame.as_{config[CONF_FORMAT]}();", args, ""
++            f"return frame->as_{config[CONF_FORMAT]}();", args, ""
+         )
+ 
+         cg.add(var.set_data(template_))
+diff --git a/components/wmbus_radio/packet.cpp b/components/wmbus_radio/packet.cpp
+index e9fabc8..5685417 100644
+--- a/components/wmbus_radio/packet.cpp
++++ b/components/wmbus_radio/packet.cpp
+@@ -4,6 +4,9 @@
+ 
+ #include "esphome/components/wmbus_common/meters.h"
+ #include "esphome/core/helpers.h"
++#if __has_include("esphome/core/alloc_helpers.h")
++#include "esphome/core/alloc_helpers.h"
++#endif
+ 
+ #include "decode3of6.h"
+ 

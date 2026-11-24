@@ -1,7 +1,7 @@
 name: ESPHome GitHub one-line component install
 on:
   push:
-    branches: [feature/direct-esphome-install-v4, fix/v4-bootstrap-github-refresh, experiment/v4.1-fifo16, experiment/v4.4-stale-irq-clear, experiment/v4.5-isr-woken-init, experiment/v4.9-stable-marcstate-eof, main]
+    branches: [feature/direct-esphome-install-v4, fix/v4-bootstrap-github-refresh, experiment/v4.1-fifo16, experiment/v4.4-stale-irq-clear, experiment/v4.5-isr-woken-init, experiment/v4.9-stable-marcstate-eof, release/v4.9.1-esphome-compat, main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -12,6 +12,10 @@ permissions:
 jobs:
   validate-direct-install:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        esphome: ["2026.10.0", "2026.11.0"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -27,7 +31,9 @@ jobs:
               assert len(files) == 1 and files[0].name == '__init__.py'
           assert 'a732dd0e52c48973fad57e4950a11d8e2f2d6820' in Path('components/_bootstrap_v4.py').read_text()
           PY
-      - name: Generate ordinary ESPHome YAML pointing to public GitHub branch
+      - name: Generate ESPHome YAML pinned to the exact GitHub commit
+        env:
+          COMPONENT_REF: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           python - <<'PY'
           from pathlib import Path
@@ -40,9 +46,8 @@ jobs:
                   path: ../vendor/upstream/components'''
           # Preserve original meter configuration; replace only external source.
           assert src.count('path: ../vendor/upstream/components') == 1
-          ref = os.environ.get('GITHUB_HEAD_REF') or os.environ.get('GITHUB_REF_NAME')
-          if not ref or ref.endswith('/merge'):
-              raise AssertionError(f'Unexpected GitHub ref: {ref}')
+          ref = os.environ['COMPONENT_REF']
+          assert len(ref) == 40 and all(ch in '0123456789abcdef' for ch in ref), ref
           source = 'github://smarthomewithme/wmbus-gama350-reader@' + ref
           src = src.replace(
               '  - source:\n      type: local\n      path: ../vendor/upstream/components',
@@ -50,6 +55,27 @@ jobs:
           )
           assert source in src
           assert '../vendor/upstream/components' not in src
+          # Exercise the optional actions in a compile-only fixture.
+          src = src.replace(
+              '  sync_mode: NORMAL\n',
+              "  sync_mode: NORMAL\n"
+              "  on_frame:\n"
+              "    - wmbus_radio.send_frame_with_socket: {id: ci_socket, format: hex}\n"
+              "    - socket_transmitter.send: {id: ci_socket, data: 'compile only'}\n",
+          ).replace(
+              'format: "GAMA 350 telegram successfully processed"\n',
+              'format: "GAMA 350 telegram successfully processed"\n'
+              '      - wmbus_meter.send_telegram_with_mqtt: {topic: ci/gama350}\n',
+          )
+          src += """
+          socket_transmitter:
+            id: ci_socket
+            ip_address: 192.0.2.1
+            port: 8822
+            protocol: UDP
+          mqtt:
+            broker: 192.0.2.2
+          """
           Path('config/wmbus-gama350-direct.yaml').write_text(src)
           creds = {
               'wifi_ssid': 'CI-NO-RADIO',
@@ -65,13 +91,15 @@ jobs:
               ''.join(f'{k}: "{v}"\n' for k, v in creds.items())
           )
           PY
-      - name: Install ESPHome 2026.10.0
-        run: python -m pip install 'esphome==2026.10.0'
+      - name: Install ESPHome
+        run: python -m pip install 'esphome==${{ matrix.esphome }}'
       - name: Regression test for ESPHome cached Github refresh
         run: python tests/test_bootstrap_refresh.py
       - name: Validate using actual GitHub component source (not local vendor)
+        shell: bash
         run: |
-          esphome config config/wmbus-gama350-direct.yaml
+          esphome config config/wmbus-gama350-direct.yaml 2>&1 | tee /tmp/wmbus-config.log
+          ! grep -E "register_action\('(wmbus_radio|wmbus_meter|socket_transmitter)[.]" /tmp/wmbus-config.log
       - name: Assert v4.9 EOF confirmation and preserved v4.5 FIFO16 ISR baseline
         run: |
           python - <<'PY'
@@ -89,6 +117,8 @@ jobs:
                      for p in matches), [str(p) for p in matches]
           radio_sources = list(Path('config').rglob('component.cpp'))
           assert radio_sources, 'No prepared radio component.cpp found'
+          assert any('#include "esphome/core/alloc_helpers.h"' in (p.parent/'packet.cpp').read_text()
+                     for p in radio_sources if (p.parent/'packet.cpp').is_file())
           assert any('SHWM v4.4 stale IRQ clear' in p.read_text()
                      and '(void) ulTaskNotifyTake(pdTRUE, 0);' in p.read_text()
                      and 'BaseType_t xHigherPriorityTaskWoken = pdFALSE;' in p.read_text()
@@ -101,3 +131,6 @@ jobs:
       - name: Compile using actual GitHub component source (no device access)
         run: |
           esphome compile config/wmbus-gama350-direct.yaml
+          if [[ "${{ matrix.esphome }}" == "2026.11.0" ]]; then
+            grep -RFq '# ESPHOME_IDF_VERSION=5.5.6' config/.esphome/build
+          fi
