@@ -6,7 +6,7 @@
 
 ### ✅ READY-TO-CUSTOMIZE ESP32 + CC1101 GAMA350 READER
 
-**Field-tested v4.9 radio code · ESPHome 2026.10.1 build verified · Home Assistant compatible**
+**v4.9.2 configuration · ESPHome 2026.12.1 software SPI workaround field-tested · Home Assistant compatible**
 
 <a href="https://github.com/smarthomewithme/wmbus-gama350-reader/raw/refs/heads/main/config/wmbus-gama350.yaml">
   <img src="https://img.shields.io/badge/%E2%AC%87%20DOWNLOAD-TESTED%20ESPHOME%20YAML-2ea44f?style=for-the-badge" alt="Download tested and working ESPHome GAMA350 CC1101 YAML" />
@@ -22,7 +22,30 @@
 
 [**CC1101 + GAMA350 technical guide**](docs/CC1101_GAMA350.md) · [**Troubleshooting**](docs/TROUBLESHOOTING.md)
 
-> **Stable radio source:** This repository's public example deliberately uses `@experiment/v4.9-stable-marcstate-eof`. It is the *field-tested* firmware source. Do **not** replace that reference with `@main` just because you are reading the README on the default branch. The original verified radio commit is `11b09de7f87ade632453f772c37940dbdb470c94`. Documentation on `main` does not modify that stable branch.
+> **Pinned radio source:** The v4.9.2 downloadable configuration uses the v4.9.1 compatibility commit `1f57a7903f9dd5d964bb87c3725cb58531db593f` with the original v4.9 receiver logic unchanged. Do **not** substitute `@main`; the default branch hosts the public configuration and documentation. The historical v4.9 radio commit remains `11b09de7f87ade632453f772c37940dbdb470c94`.
+
+## ESPHome 2026.12.1 CC1101 RX FIFO overflow fix — software SPI
+
+**Update: December 17, 2026.** If your ESP32 + CC1101 Wireless M-Bus reader stopped receiving GAMA350 or Apator telegrams after updating ESPHome, look for these messages:
+
+```text
+[W][CC1101:302][radio_recv]: RX FIFO overflow
+[W][CC1101:312][radio_recv]: Invalid RX FIFO count: 65
+```
+
+On our ESP32 DevKit installation, switching the CC1101 bus from hardware SPI to software SPI restored reception:
+
+```yaml
+spi:
+  clk_pin: GPIO18
+  mosi_pin: GPIO23
+  miso_pin: GPIO19
+  interface: software
+```
+
+Keep your actual wiring, meter settings and radio frequency. The public YAML already includes this setting. The default ESP-IDF framework worked in the final test; pinning an older ESP-IDF alone did not resolve the problem. No changes to the CC1101 C++ receiver were required. This is a verified configuration workaround on one installation, not a confirmed upstream hardware-SPI root-cause fix. The short final capture contained 10 decoded water telegrams, three decoded 326-byte GAMA frames, and no FIFO errors. Longer-term and other-board validation remain open.
+
+See the [full troubleshooting steps and test matrix](docs/TROUBLESHOOTING.md#esphome-2026121-cc1101-rx-fifo-overflow-and-invalid-rx-fifo-count-65).
 
 ## What does this ESP32 + CC1101 GAMA350 reader do?
 
@@ -53,13 +76,13 @@ Use an **ESP32 DevKit / esp32dev**, a compatible **CC1101 868 MHz module and ant
 
 ## Quick start: install in ESPHome
 
-1. Download [`config/wmbus-gama350.yaml`](config/wmbus-gama350.yaml), open the ESPHome Dashboard and paste its contents into your device's YAML (or use it as a new configuration). Recommended tested build environment: **ESPHome 2026.10.1**.
+1. Download [`config/wmbus-gama350.yaml`](config/wmbus-gama350.yaml), open the ESPHome Dashboard and paste its contents into your device's YAML (or use it as a new configuration). The updated configuration is based on the physical test with **ESPHome 2026.12.1**.
 2. In the same ESPHome configuration directory, create `secrets.yaml` using [`config/secrets.example.yaml`](config/secrets.example.yaml) as the template. **Replace every placeholder** and dummy meter ID with your own values. Obtain your meter's AES key from the authorized provider.
 3. The important `external_components` section is **already present in the full example** and should remain:
 
 ```yaml
 external_components:
-  - source: github://smarthomewithme/wmbus-gama350-reader@experiment/v4.9-stable-marcstate-eof
+  - source: github://smarthomewithme/wmbus-gama350-reader@1f57a7903f9dd5d964bb87c3725cb58531db593f
     refresh: always
     components: [wmbus_radio, wmbus_common, socket_transmitter, wmbus_meter]
 ```
@@ -102,7 +125,7 @@ ESPHome automatically derives entity IDs from the configured names; the actual I
 
 Unlike short water-meter packets, this GAMA smart electricity meter can produce long **326-byte radio captures**. A complete raw frame may still fail `3of6` decoding when the signal is corrupted. The CC1101 receive FIFO, SPI timing, IRQ signal and RF geometry therefore matter.
 
-This repository uses the upstream [SzczepanLeon ESPHome Wireless M-Bus components](https://github.com/SzczepanLeon/esphome-components), pinned to commit `a732dd0e52c48973fad57e4950a11d8e2f2d6820`. The loader applies eight inspectable v4.9 patches from `patches/` at build time; users do **not** need to clone or patch upstream manually.
+This repository uses the upstream [SzczepanLeon ESPHome Wireless M-Bus components](https://github.com/SzczepanLeon/esphome-components), pinned to commit `a732dd0e52c48973fad57e4950a11d8e2f2d6820`. The pinned v4.9.1 loader applies the eight v4.9 radio patches and a ninth ESPHome compatibility patch at build time; users do **not** need to clone or patch upstream manually.
 
 In a controlled October 29, 2026 test with the receiver attached to a wall, both 868.950 and 868.970 MHz achieved **approximately 99% decoding success among complete 326-byte GAMA frames**. This **does not mean 99% of every broadcast was received**: a nominal 30-second slot without a logged frame is not proof that the meter transmitted and the receiver lost it. The strongest improvement came from physically repositioning the antenna/receiver, not from the 20 kHz tuning change. See [technical details](docs/CC1101_GAMA350.md).
 
@@ -120,7 +143,7 @@ In a controlled October 29, 2026 test with the receiver attached to a wall, both
 
 ## Project maintenance, security and attribution
 
-- **Known-good source:** [stable v4.9 branch](https://github.com/smarthomewithme/wmbus-gama350-reader/tree/experiment/v4.9-stable-marcstate-eof). Its validated radio implementation remains unchanged.
+- **Pinned source:** [v4.9.1 compatibility commit](https://github.com/smarthomewithme/wmbus-gama350-reader/tree/1f57a7903f9dd5d964bb87c3725cb58531db593f). The validated v4.9 receiver logic remains unchanged; v4.9.2 updates the public configuration.
 - **Build verification:** GitHub Actions compiles the public example with synthetic credentials only; no OTA, flashing or meter access.
 - **Security:** Read [SECURITY.md](SECURITY.md). Web interface authentication is enabled in the example; use a trusted local network.
 - **License:** Project-authored code and patches are MIT licensed. Upstream dependencies retain their respective licenses.
