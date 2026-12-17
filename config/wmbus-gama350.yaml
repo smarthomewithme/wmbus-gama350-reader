@@ -1,5 +1,5 @@
 # ESPHome: ESP32 + CC1101 Wireless M-Bus receiver
-# Tested radio source: v4.9 (do not change this reference without validation).
+# v4.9.2 configuration: v4.9.1 pinned radio source + software SPI workaround for ESPHome 2026.12.1.
 # Copy this file into ESPHome, then create secrets.yaml next to it.
 # https://smarthomewithme.com
 esphome:
@@ -56,9 +56,9 @@ time:
   - platform: sntp
     id: time_sntp
 
-# Keep the proven CC1101 v4.9 radio implementation.
+# Keep the proven CC1101 v4.9 receiver and v4.9.1 ESPHome compatibility fixes.
 external_components:
-  - source: github://smarthomewithme/wmbus-gama350-reader@experiment/v4.9-stable-marcstate-eof
+  - source: github://smarthomewithme/wmbus-gama350-reader@1f57a7903f9dd5d964bb87c3725cb58531db593f
     refresh: always
     components: [wmbus_radio, wmbus_common, socket_transmitter, wmbus_meter]
 
@@ -66,6 +66,9 @@ spi:
   clk_pin: GPIO18
   mosi_pin: GPIO23
   miso_pin: GPIO19
+  # Field-tested workaround for RX FIFO overflow / Invalid RX FIFO count: 65
+  # with hardware SPI on ESPHome 2026.12.1. No ESP-IDF version override needed.
+  interface: software
 
 # Optional UDP forwarding: disabled by default.
 # To use it, configure your own receiver address in secrets.yaml.
